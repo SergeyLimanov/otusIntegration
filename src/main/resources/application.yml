@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: otus-integration
+  integration:
+    channel:
+      auto-create: true
+      max-unicast-subscribers: 3
+      max-broadcast-subscribers: 10
+
+logging:
+  level:
+    root: INFO
+    ru.otus: DEBUG
+    org.springframework.integration: DEBUG
