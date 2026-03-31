@@ -1,8 +1,0 @@
-spring:
-  application:
-    name: otus-integration-test
-
-logging:
-  level:
-    root: INFO
-    ru.otus: DEBUG
