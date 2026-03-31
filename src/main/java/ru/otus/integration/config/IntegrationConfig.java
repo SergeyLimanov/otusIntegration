@@ -72,7 +72,7 @@ public class IntegrationConfig {
 
     /**
      * Главный Integration Flow для процесса метаморфоза
-     * 
+     *
      * Процесс:
      * 1. Проверка здоровья
      * 2. Routing: здоровые -> дальше, нездоровые -> subflow лечения
@@ -94,14 +94,11 @@ public class IntegrationConfig {
                 .<Insect, Boolean>route(
                         Insect::isHealthy,
                         mapping -> mapping
-                                .subFlowMapping(true, sf -> sf
-                                        .channel("healthyChannel")
-                                )
+                                .subFlowMapping(true, sf -> sf.bridge())
                                 .subFlowMapping(false, sf -> sf
-                                        .channel("unhealthyChannel")
                                         // Subflow для нездоровых насекомых
                                         .handle((payload, headers) -> {
-                                            log.warn("Насекомое {} направлено на лечение", 
+                                            log.warn("Насекомое {} направлено на лечение",
                                                     ((Insect) payload).getId());
                                             return treatmentSubflow((Insect) payload);
                                         })
@@ -115,11 +112,8 @@ public class IntegrationConfig {
                 .<Insect, Boolean>route(
                         insect -> growthService.isReadyForTransformation(insect),
                         mapping -> mapping
-                                .subFlowMapping(true, sf -> sf
-                                        .channel("readyForTransformationChannel")
-                                )
+                                .subFlowMapping(true, sf -> sf.bridge())
                                 .subFlowMapping(false, sf -> sf
-                                        .channel("needMoreTimeChannel")
                                         // Subflow для насекомых, которым нужно больше времени
                                         .handle((payload, headers) -> {
                                             return waitingSubflow((Insect) payload);
@@ -157,18 +151,18 @@ public class IntegrationConfig {
      */
     private Insect treatmentSubflow(Insect insect) {
         log.info(">>> Subflow: Лечение насекомого {}", insect.getId());
-        
+
         // Симуляция лечения
         try {
             Thread.sleep(100);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        
+
         // После лечения насекомое становится здоровым
         insect.setHealthy(true);
         insect.setNotes("Прошло курс лечения");
-        
+
         log.info(">>> Subflow: Лечение завершено для {}", insect.getId());
         return insect;
     }
@@ -177,9 +171,9 @@ public class IntegrationConfig {
      * Subflow для насекомых, которым нужно больше времени для роста
      */
     private Insect waitingSubflow(Insect insect) {
-        log.info(">>> Subflow: Насекомое {} нуждается в дополнительном времени", 
+        log.info(">>> Subflow: Насекомое {} нуждается в дополнительном времени",
                 insect.getId());
-        
+
         // Добавляем дни для достижения готовности
         int daysNeeded = switch (insect.getCurrentStage()) {
             case EGG -> 7;
@@ -187,9 +181,9 @@ public class IntegrationConfig {
             case CHRYSALIS -> 10;
             case BUTTERFLY -> 0;
         };
-        
+
         insect.setDaysInCurrentStage(daysNeeded);
-        
+
         log.info(">>> Subflow: Насекомое {} теперь готово к трансформации", insect.getId());
         return insect;
     }
