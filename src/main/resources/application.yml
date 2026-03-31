@@ -12,3 +12,6 @@ logging:
     root: INFO
     ru.otus: DEBUG
     org.springframework.integration: DEBUG
+  charset:
+    console: UTF-8
+    file: UTF-8

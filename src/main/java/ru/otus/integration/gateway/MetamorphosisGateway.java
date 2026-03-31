@@ -13,10 +13,10 @@ public interface MetamorphosisGateway {
 
     /**
      * Запускает полный цикл обработки насекомого через Integration Flow
-     * 
+     *
      * @param insect насекомое для обработки
      * @return результат трансформации
      */
-    @Gateway(requestChannel = "metamorphosisFlow.input")
+    @Gateway(requestChannel = "metamorphosisChannel")
     TransformationResult processMetamorphosis(Insect insect);
 }
