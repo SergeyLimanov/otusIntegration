@@ -36,3 +36,7 @@ logs/
 
 # Spring Boot
 spring-boot-*.log
+
+# Docker
+docker-compose.override.yml
+.env
