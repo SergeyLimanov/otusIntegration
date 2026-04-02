@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.integration.dsl.IntegrationFlow;
+import org.springframework.integration.dsl.MessageChannels;
 import org.springframework.integration.kafka.dsl.Kafka;
 import org.springframework.integration.kafka.inbound.KafkaMessageDrivenChannelAdapter;
 import org.springframework.integration.kafka.outbound.KafkaProducerMessageHandler;
@@ -18,6 +19,7 @@ import org.springframework.kafka.listener.ContainerProperties;
 import org.springframework.kafka.listener.KafkaMessageListenerContainer;
 import org.springframework.kafka.support.serializer.JsonDeserializer;
 import org.springframework.kafka.support.serializer.JsonSerializer;
+import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageHandler;
 import ru.otus.integration.dto.AuthorRequest;
 import ru.otus.integration.dto.AuthorResponse;
@@ -58,14 +60,16 @@ public class KafkaIntegrationConfig {
         props.put(ConsumerConfig.GROUP_ID_CONFIG, consumerGroupId);
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, JsonDeserializer.class);
-        props.put(JsonDeserializer.TRUSTED_PACKAGES, "*");
-        props.put(JsonDeserializer.VALUE_DEFAULT_TYPE, AuthorRequest.class.getName());
         props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
-        
+
+        JsonDeserializer<AuthorRequest> deserializer = new JsonDeserializer<>(AuthorRequest.class);
+        deserializer.addTrustedPackages("*");
+        deserializer.setUseTypeHeaders(false);
+
         return new DefaultKafkaConsumerFactory<>(
-            props,
-            new StringDeserializer(),
-            new JsonDeserializer<>(AuthorRequest.class)
+                props,
+                new StringDeserializer(),
+                deserializer
         );
     }
 
@@ -78,7 +82,7 @@ public class KafkaIntegrationConfig {
         props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class);
-        
+
         return new DefaultKafkaProducerFactory<>(props);
     }
 
@@ -91,14 +95,22 @@ public class KafkaIntegrationConfig {
     }
 
     /**
+     * Канал для получения запросов из Kafka
+     */
+    @Bean
+    public MessageChannel authorRequestChannel() {
+        return MessageChannels.direct("authorRequestChannel").getObject();
+    }
+
+    /**
      * Listener Container для получения запросов из Kafka
      */
     @Bean
     public KafkaMessageListenerContainer<String, AuthorRequest> authorRequestListenerContainer() {
         ContainerProperties containerProps = new ContainerProperties(authorRequestTopic);
         return new KafkaMessageListenerContainer<>(
-            authorRequestConsumerFactory(),
-            containerProps
+                authorRequestConsumerFactory(),
+                containerProps
         );
     }
 
@@ -108,7 +120,7 @@ public class KafkaIntegrationConfig {
     @Bean
     public KafkaMessageDrivenChannelAdapter<String, AuthorRequest> kafkaMessageDrivenChannelAdapter() {
         KafkaMessageDrivenChannelAdapter<String, AuthorRequest> adapter =
-            new KafkaMessageDrivenChannelAdapter<>(authorRequestListenerContainer());
+                new KafkaMessageDrivenChannelAdapter<>(authorRequestListenerContainer());
         adapter.setOutputChannelName("authorRequestChannel");
         return adapter;
     }
@@ -119,21 +131,21 @@ public class KafkaIntegrationConfig {
     @Bean
     public MessageHandler kafkaMessageHandler() {
         KafkaProducerMessageHandler<String, AuthorResponse> handler =
-            new KafkaProducerMessageHandler<>(authorResponseKafkaTemplate());
+                new KafkaProducerMessageHandler<>(authorResponseKafkaTemplate());
         handler.setTopicExpression(
-            new org.springframework.expression.spel.standard.SpelExpressionParser()
-                .parseExpression("'" + authorResponseTopic + "'")
+                new org.springframework.expression.spel.standard.SpelExpressionParser()
+                        .parseExpression("'" + authorResponseTopic + "'")
         );
         handler.setMessageKeyExpression(
-            new org.springframework.expression.spel.standard.SpelExpressionParser()
-                .parseExpression("payload.requestId")
+                new org.springframework.expression.spel.standard.SpelExpressionParser()
+                        .parseExpression("payload.requestId")
         );
         return handler;
     }
 
     /**
      * Integration Flow для обработки запросов авторов
-     * 
+     *
      * Процесс:
      * 1. Получение запроса из Kafka топика author-request-topic
      * 2. Логирование запроса
@@ -144,40 +156,40 @@ public class KafkaIntegrationConfig {
     @Bean
     public IntegrationFlow authorRequestFlow() {
         return IntegrationFlow
-            .from(kafkaMessageDrivenChannelAdapter())
-            // Шаг 1: Логирование входящего запроса
-            .handle(AuthorRequest.class, (payload, headers) -> {
-                log.info("=== Получен запрос из Kafka ===");
-                log.info("Request ID: {}", payload.getRequestId());
-                log.info("Author Name: {}", payload.getName());
-                return payload;
-            })
-            // Шаг 2: Обработка запроса
-            .handle(AuthorRequest.class, (payload, headers) -> {
-                try {
-                    log.info("Обработка запроса для поиска авторов...");
-                    var authors = authorService.findSouthAmericanAuthorsByName(payload.getName());
-                    log.info("Найдено авторов: {}", authors.size());
-                    return AuthorResponse.success(payload.getRequestId(), authors);
-                } catch (Exception e) {
-                    log.error("Ошибка при обработке запроса: {}", e.getMessage(), e);
-                    return AuthorResponse.error(payload.getRequestId(), e.getMessage());
-                }
-            })
-            // Шаг 3: Логирование ответа
-            .handle(AuthorResponse.class, (payload, headers) -> {
-                log.info("=== Отправка ответа в Kafka ===");
-                log.info("Request ID: {}", payload.getRequestId());
-                log.info("Success: {}", payload.isSuccess());
-                if (payload.isSuccess()) {
-                    log.info("Authors count: {}", payload.getAuthors().size());
-                } else {
-                    log.error("Error: {}", payload.getErrorMessage());
-                }
-                return payload;
-            })
-            // Шаг 4: Отправка в Kafka
-            .handle(kafkaMessageHandler())
-            .get();
+                .from(kafkaMessageDrivenChannelAdapter())
+                // Шаг 1: Логирование входящего запроса
+                .handle(AuthorRequest.class, (payload, headers) -> {
+                    log.info("=== Получен запрос из Kafka ===");
+                    log.info("Request ID: {}", payload.getRequestId());
+                    log.info("Author Name: {}", payload.getName());
+                    return payload;
+                })
+                // Шаг 2: Обработка запроса
+                .handle(AuthorRequest.class, (payload, headers) -> {
+                    try {
+                        log.info("Обработка запроса для поиска авторов...");
+                        var authors = authorService.findSouthAmericanAuthorsByName(payload.getName());
+                        log.info("Найдено авторов: {}", authors.size());
+                        return AuthorResponse.success(payload.getRequestId(), authors);
+                    } catch (Exception e) {
+                        log.error("Ошибка при обработке запроса: {}", e.getMessage(), e);
+                        return AuthorResponse.error(payload.getRequestId(), e.getMessage());
+                    }
+                })
+                // Шаг 3: Логирование ответа
+                .handle(AuthorResponse.class, (payload, headers) -> {
+                    log.info("=== Отправка ответа в Kafka ===");
+                    log.info("Request ID: {}", payload.getRequestId());
+                    log.info("Success: {}", payload.isSuccess());
+                    if (payload.isSuccess()) {
+                        log.info("Authors count: {}", payload.getAuthors().size());
+                    } else {
+                        log.error("Error: {}", payload.getErrorMessage());
+                    }
+                    return payload;
+                })
+                // Шаг 4: Отправка в Kafka
+                .handle(kafkaMessageHandler())
+                .get();
     }
 }
